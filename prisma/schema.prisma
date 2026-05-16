@@ -1,0 +1,426 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TenantPlan {
+  FREE
+  PRO
+  ENTERPRISE
+}
+
+enum UserRole {
+  ADMIN
+  SUPPLY_CHAIN_MANAGER
+  LOGISTICS_MANAGER
+  DRIVER
+  VIEWER
+}
+
+enum ProductStatus {
+  ACTIVE
+  DISCONTINUED
+  SEASONAL
+}
+
+enum ShipmentStatus {
+  DRAFT
+  ORDERED
+  IN_TRANSIT
+  CUSTOMS
+  DELIVERED
+  DELAYED
+}
+
+enum RouteStatus {
+  DRAFT
+  OPTIMIZED
+  DISPATCHED
+  IN_PROGRESS
+  COMPLETED
+  EXCEPTION
+}
+
+enum StopStatus {
+  PENDING
+  ARRIVED
+  COMPLETED
+  SKIPPED
+  FAILED
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+}
+
+model Tenant {
+  id                 String        @id @default(cuid())
+  name               String
+  slug               String        @unique
+  country            String        @default("Kosovo")
+  baseCurrency       String        @default("EUR")
+  locale             String        @default("sq")
+  plan               TenantPlan    @default(PRO)
+  clerkOrganizationId String?      @unique
+  stripeCustomerId   String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  users              User[]
+  invitations        Invitation[]
+  warehouses         Warehouse[]
+  suppliers          Supplier[]
+  products           Product[]
+  inventoryItems     InventoryItem[]
+  inventoryMovements InventoryMovement[]
+  vehicles           Vehicle[]
+  routePlans         RoutePlan[]
+  purchaseOrders     PurchaseOrder[]
+  shipments          Shipment[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+  subscriptions      Subscription[]
+  priceSignals       PriceSignal[]
+  demandForecasts    DemandForecast[]
+}
+
+model User {
+  id            String    @id @default(cuid())
+  tenantId      String
+  clerkUserId   String    @unique
+  email         String
+  name          String
+  phone         String?
+  role          UserRole  @default(VIEWER)
+  language      String    @default("sq")
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  driverProfile DriverProfile?
+  auditLogs     AuditLog[]
+
+  @@index([tenantId, role])
+}
+
+model Invitation {
+  id          String    @id @default(cuid())
+  tenantId    String
+  email       String
+  role        UserRole
+  token       String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  invitedById String?
+  createdAt   DateTime  @default(now())
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, email])
+}
+
+model Warehouse {
+  id             String          @id @default(cuid())
+  tenantId       String
+  name           String
+  type           String
+  city           String
+  address        String
+  latitude       Float?
+  longitude      Float?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  inventoryItems InventoryItem[]
+
+  @@index([tenantId, city])
+}
+
+model Supplier {
+  id              String          @id @default(cuid())
+  tenantId        String
+  name            String
+  country         String
+  contactName     String?
+  email           String?
+  phone           String?
+  leadTimeDays    Int             @default(7)
+  incoterms       String?
+  reliability     Float           @default(0.92)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  tenant          Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  products        Product[]
+  purchaseOrders  PurchaseOrder[]
+
+  @@index([tenantId, name])
+}
+
+model Product {
+  id               String            @id @default(cuid())
+  tenantId         String
+  supplierId       String?
+  sku              String
+  name             String
+  category         String
+  status           ProductStatus     @default(ACTIVE)
+  unit             String            @default("case")
+  cost             Decimal           @db.Decimal(12, 2)
+  price            Decimal           @db.Decimal(12, 2)
+  reorderPoint     Int
+  reorderQuantity  Int
+  shelfLifeDays    Int?
+  importLeadDays   Int               @default(10)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  tenant           Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplier         Supplier?         @relation(fields: [supplierId], references: [id])
+  inventoryItems   InventoryItem[]
+  inventoryMoves   InventoryMovement[]
+  forecasts        DemandForecast[]
+  purchaseOrderItems PurchaseOrderItem[]
+
+  @@unique([tenantId, sku])
+  @@index([tenantId, category])
+}
+
+model InventoryItem {
+  id          String    @id @default(cuid())
+  tenantId    String
+  productId   String
+  warehouseId String
+  batchNumber String?
+  expiresAt   DateTime?
+  quantity    Int
+  reserved    Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, productId, warehouseId])
+  @@index([tenantId, expiresAt])
+}
+
+model InventoryMovement {
+  id          String   @id @default(cuid())
+  tenantId    String
+  productId   String
+  warehouseId String
+  type        String
+  quantity    Int
+  reason      String
+  reference   String?
+  createdAt   DateTime @default(now())
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+model Vehicle {
+  id              String      @id @default(cuid())
+  tenantId        String
+  plateNumber     String
+  name            String
+  capacityKg      Int
+  capacityM3      Float
+  fuelType        String
+  avgFuelLPer100  Float
+  homeCity        String
+  restrictions    String[]
+  active          Boolean     @default(true)
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  routePlans      RoutePlan[]
+
+  @@unique([tenantId, plateNumber])
+}
+
+model DriverProfile {
+  id            String      @id @default(cuid())
+  userId        String      @unique
+  licenseNumber String
+  maxHoursDay   Int         @default(9)
+  active        Boolean     @default(true)
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  routePlans    RoutePlan[]
+}
+
+model RoutePlan {
+  id              String         @id @default(cuid())
+  tenantId        String
+  vehicleId       String?
+  driverProfileId String?
+  name            String
+  routeDate       DateTime
+  status          RouteStatus    @default(DRAFT)
+  origin          String
+  totalDistanceKm Float          @default(0)
+  estimatedMinutes Int           @default(0)
+  fuelCost        Decimal        @default(0) @db.Decimal(12, 2)
+  co2Kg           Float          @default(0)
+  optimizationMeta Json?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicle         Vehicle?       @relation(fields: [vehicleId], references: [id])
+  driverProfile   DriverProfile? @relation(fields: [driverProfileId], references: [id])
+  stops           RouteStop[]
+
+  @@index([tenantId, routeDate, status])
+}
+
+model RouteStop {
+  id            String       @id @default(cuid())
+  routePlanId   String
+  sequence      Int
+  customerName  String
+  address       String
+  city          String
+  latitude      Float
+  longitude     Float
+  demandKg      Int
+  priority      Int          @default(3)
+  windowStart   String?
+  windowEnd     String?
+  status        StopStatus   @default(PENDING)
+  eta           DateTime?
+  completedAt   DateTime?
+  routePlan     RoutePlan    @relation(fields: [routePlanId], references: [id], onDelete: Cascade)
+  proofs        DeliveryProof[]
+
+  @@index([routePlanId, sequence])
+}
+
+model DeliveryProof {
+  id          String    @id @default(cuid())
+  routeStopId String
+  photoUrl    String?
+  signatureUrl String?
+  notes       String?
+  capturedAt  DateTime @default(now())
+  routeStop   RouteStop @relation(fields: [routeStopId], references: [id], onDelete: Cascade)
+}
+
+model PurchaseOrder {
+  id           String              @id @default(cuid())
+  tenantId     String
+  supplierId   String
+  poNumber     String
+  status       ShipmentStatus      @default(DRAFT)
+  expectedAt   DateTime?
+  totalAmount  Decimal             @default(0) @db.Decimal(12, 2)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  tenant       Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplier     Supplier            @relation(fields: [supplierId], references: [id])
+  items        PurchaseOrderItem[]
+  shipment     Shipment?
+
+  @@unique([tenantId, poNumber])
+}
+
+model PurchaseOrderItem {
+  id              String        @id @default(cuid())
+  purchaseOrderId String
+  productId       String
+  quantity        Int
+  unitCost        Decimal       @db.Decimal(12, 2)
+  purchaseOrder   PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  product         Product       @relation(fields: [productId], references: [id])
+}
+
+model Shipment {
+  id              String         @id @default(cuid())
+  tenantId        String
+  purchaseOrderId String         @unique
+  originPort      String
+  destinationCity String
+  carrier         String
+  containerNumber String?
+  status          ShipmentStatus @default(IN_TRANSIT)
+  eta             DateTime
+  lastCheckpoint  String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  tenant          Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  purchaseOrder   PurchaseOrder  @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+}
+
+model Notification {
+  id        String              @id @default(cuid())
+  tenantId  String
+  title     String
+  body      String
+  channel   NotificationChannel @default(IN_APP)
+  severity  String              @default("info")
+  readAt    DateTime?
+  createdAt DateTime            @default(now())
+  tenant    Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, createdAt])
+}
+
+model Subscription {
+  id                   String     @id @default(cuid())
+  tenantId             String
+  stripeSubscriptionId String?    @unique
+  plan                 TenantPlan
+  status               String
+  currentPeriodEnd     DateTime?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+  tenant               Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model PriceSignal {
+  id          String   @id @default(cuid())
+  tenantId    String
+  market      String
+  metric      String
+  value       Float
+  unit        String
+  observedAt  DateTime
+  insight     String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, observedAt])
+}
+
+model DemandForecast {
+  id           String   @id @default(cuid())
+  tenantId     String
+  productId    String
+  periodStart  DateTime
+  periodEnd    DateTime
+  forecastQty  Int
+  actualQty    Int?
+  confidence   Float
+  drivers      Json?
+  createdAt    DateTime @default(now())
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, productId, periodStart])
+}
